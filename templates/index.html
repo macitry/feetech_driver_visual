@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Servo Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+<h2>Servo Realtime Monitor</h2>
+
+<canvas id="chart" height="120"></canvas>
+
+<script>
+    const ws = new WebSocket("ws://" + location.host + "/ws");
+
+    const ctx = document.getElementById("chart").getContext("2d");
+
+    const data = {
+        labels: [],
+        datasets: [
+            { label: "Position", data: [], borderWidth: 2 },
+            { label: "Speed", data: [], borderWidth: 2 },
+            { label: "Current", data: [], borderWidth: 2 }
+        ]
+    };
+
+    const chart = new Chart(ctx, {
+        type: 'line',
+        data: data,
+        options: {
+            animation: false,
+            scales: {
+                x: { display: false }
+            }
+        }
+    });
+
+    ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+
+        data.labels.push("");
+        data.datasets[0].data.push(msg.pos);
+        data.datasets[1].data.push(msg.speed);
+        data.datasets[2].data.push(msg.current);
+
+        if (data.labels.length > 200) {
+            data.labels.shift();
+            data.datasets.forEach(ds => ds.data.shift());
+        }
+
+        chart.update();
+    };
+</script>
+
+</body>
+</html>

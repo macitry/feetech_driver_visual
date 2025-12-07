@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Servo Monitor & Control</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: Arial; padding: 10px; margin: 0; }
+        .chart-wrapper { width: 100%; padding: 5px 0; }
+        .chart-container { width: 100%; position: relative; }
+        .slider-label { font-size: 12px; margin: 2px 0; }
+        input[type=range] { width: 200px; }
+        .global-control { margin-bottom: 20px; padding-bottom: 10px; border-bottom: 1px solid #ccc; }
+        .control-panel { border:1px solid #ccc; padding:10px; margin:10px 0; }
+        .control-panel input { width:80px; margin-right:5px; }
+        .control-panel button { margin-right:10px; }
+        .control-panel label { font-weight: bold; margin-right:5px; }
+    </style>
+</head>
+<body>
+
+<h3>Servo Realtime Monitor & Control</h3>
+
+<!-- 全局图表高度控制 -->
+<div class="global-control">
+    <div class="slider-label">图表高度: <span id="globalHeightText">60</span> px</div>
+    <input id="globalHeightSlider" type="range" min="30" max="200" value="60">
+</div>
+
+<!-- 控制面板 -->
+<div class="control-panel">
+    <label>位置:</label>
+    <input id="posInput" type="number" value="0" min="0" max="4095">
+    <label>速度:</label>
+    <input id="speedInput" type="number" value="2500" min="0" max="5000">
+    <button id="sendBtn">发送</button>
+    <label>自动摇摆:</label>
+    <input type="checkbox" id="autoMoveCheckbox"><br><br>
+    <label>自动摇摆速度:</label>
+    <input type="range" id="autoSpeedSlider" min="0" max="5000" value="2500">
+    <span id="autoSpeedText">2500</span>
+</div>
+
+<!-- Position -->
+<div class="chart-wrapper">
+    <div class="chart-container" id="pos-wrap">
+        <canvas id="posChart"></canvas>
+    </div>
+    <div class="slider-label">显示长度: <span id="posLenText">200</span></div>
+    <input id="posSlider" type="range" min="50" max="1000" value="200">
+</div>
+
+<!-- Speed -->
+<div class="chart-wrapper">
+    <div class="chart-container" id="spd-wrap">
+        <canvas id="spdChart"></canvas>
+    </div>
+    <div class="slider-label">显示长度: <span id="spdLenText">200</span></div>
+    <input id="spdSlider" type="range" min="50" max="1000" value="200">
+</div>
+
+<!-- Current -->
+<div class="chart-wrapper">
+    <div class="chart-container" id="cur-wrap">
+        <canvas id="curChart"></canvas>
+    </div>
+    <div class="slider-label">显示长度: <span id="curLenText">200</span></div>
+    <input id="curSlider" type="range" min="50" max="1000" value="200">
+</div>
+
+<script>
+    // -------------------- WebSocket --------------------
+    const ws = new WebSocket("ws://" + location.host + "/ws");
+
+    let posData = { labels: [], data: [], maxLen: 200 };
+    let spdData = { labels: [], data: [], maxLen: 200 };
+    let curData = { labels: [], data: [], maxLen: 200 };
+
+    // -------------------- 创建图表 --------------------
+    function createChart(canvasId, label) {
+        return new Chart(document.getElementById(canvasId), {
+            type: 'line',
+            data: { labels: [], datasets: [{ label: label, data: [], borderWidth: 1, pointRadius: 0 }] },
+            options: {
+                animation: false,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: { x: { display: false }, y: { ticks: { maxTicksLimit: 3 } } }
+            }
+        });
+    }
+
+    const posChart = createChart("posChart", "Position");
+    const spdChart = createChart("spdChart", "Speed");
+    const curChart = createChart("curChart", "Current");
+
+    function pushData(chart, dataObj, value) {
+        dataObj.labels.push("");
+        dataObj.data.push(value);
+        while (dataObj.data.length > dataObj.maxLen) {
+            dataObj.labels.shift();
+            dataObj.data.shift();
+        }
+        chart.data.labels = dataObj.labels;
+        chart.data.datasets[0].data = dataObj.data;
+        chart.update();
+    }
+
+    // -------------------- WebSocket 消息 --------------------
+    ws.onmessage = e => {
+        const msg = JSON.parse(e.data);
+        if(msg.pos !== undefined) pushData(posChart, posData, msg.pos);
+        if(msg.speed !== undefined) pushData(spdChart, spdData, msg.speed);
+        if(msg.current !== undefined) pushData(curChart, curData, msg.current);
+    };
+
+    // -------------------- 各图表时间序列长度滑块 --------------------
+    posSlider.oninput = e => { posData.maxLen = parseInt(e.target.value); posLenText.innerText = e.target.value; };
+    spdSlider.oninput = e => { spdData.maxLen = parseInt(e.target.value); spdLenText.innerText = e.target.value; };
+    curSlider.oninput = e => { curData.maxLen = parseInt(e.target.value); curLenText.innerText = e.target.value; };
+
+    // -------------------- 全局高度滑块 --------------------
+    const globalSlider = document.getElementById("globalHeightSlider");
+    const globalText = document.getElementById("globalHeightText");
+
+    function updateHeight(h){
+        globalText.textContent = h;
+        document.getElementById("pos-wrap").style.height = h + "px";
+        document.getElementById("spd-wrap").style.height = h + "px";
+        document.getElementById("cur-wrap").style.height = h + "px";
+        posChart.resize(); spdChart.resize(); curChart.resize();
+    }
+
+    globalSlider.oninput = e => updateHeight(globalSlider.value);
+    updateHeight(globalSlider.value);
+
+    // -------------------- 控制面板按钮 --------------------
+    const sendBtn = document.getElementById("sendBtn");
+    sendBtn.onclick = () => {
+        const pos = parseInt(document.getElementById("posInput").value);
+        const speed = parseInt(document.getElementById("speedInput").value);
+        ws.send(JSON.stringify({ type:"control", pos: pos, speed: speed }));
+    };
+
+    // 自动摇摆开关
+    const autoMoveCheckbox = document.getElementById("autoMoveCheckbox");
+    autoMoveCheckbox.onchange = () => {
+        ws.send(JSON.stringify({ type:"auto_move", value: autoMoveCheckbox.checked }));
+    };
+
+    // 自动摇摆速度滑块
+    const autoSpeedSlider = document.getElementById("autoSpeedSlider");
+    const autoSpeedText = document.getElementById("autoSpeedText");
+
+    autoSpeedSlider.oninput = () => {
+        const val = parseInt(autoSpeedSlider.value);
+        autoSpeedText.innerText = val;
+        ws.send(JSON.stringify({ type:"auto_speed", value: val }));
+    };
+
+</script>
+
+</body>
+</html>
