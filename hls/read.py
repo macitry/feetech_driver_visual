@@ -11,7 +11,7 @@ import sys
 import os
 import time
 
-sys.path.append("..")
+sys.path.append(".")
 from scservo_sdk import *                      # Uses FTServo SDK library
 
 

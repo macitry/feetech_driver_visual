@@ -80,7 +80,11 @@ class hls(protocol_packet_handler):
         scs_present_position = self.scs_loword(scs_present_position_speed)
         scs_present_speed = self.scs_hiword(scs_present_position_speed)
         return self.scs_tohost(scs_present_position, 15), self.scs_tohost(scs_present_speed, 15), scs_comm_result, scs_error
-
+    
+    def ReadCurrent(self, scs_id):
+        scs_present_current, scs_comm_result, scs_error = self.read2ByteTxRx(scs_id, HLS_PRESENT_CURRENT_L)
+        return self.scs_tohost(scs_present_current, 15), scs_comm_result, scs_error
+    
     def ReadMoving(self, scs_id):
         moving, scs_comm_result, scs_error = self.read1ByteTxRx(scs_id, HLS_MOVING)
         return moving, scs_comm_result, scs_error
@@ -101,6 +105,8 @@ class hls(protocol_packet_handler):
     def WheelMode(self, scs_id):
         return self.write1ByteTxRx(scs_id, HLS_MODE, 1)
 
+    def WheelModeCurrent(self, scs_id):
+        return self.write1ByteTxRx(scs_id, HLS_MODE, 2)
     def WriteSpec(self, scs_id, speed, acc, torque):
         speed = self.scs_toscs(speed, 15)
         txpacket = [acc, 0, 0, self.scs_lobyte(torque), self.scs_hibyte(torque), self.scs_lobyte(speed), self.scs_hibyte(speed)]

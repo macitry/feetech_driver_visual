@@ -1,164 +1,283 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <meta charset="UTF-8">
-    <title>Servo Monitor & Control</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <style>
-        body { font-family: Arial; padding: 10px; margin: 0; }
-        .chart-wrapper { width: 100%; padding: 5px 0; }
-        .chart-container { width: 100%; position: relative; }
-        .slider-label { font-size: 12px; margin: 2px 0; }
-        input[type=range] { width: 200px; }
-        .global-control { margin-bottom: 20px; padding-bottom: 10px; border-bottom: 1px solid #ccc; }
-        .control-panel { border:1px solid #ccc; padding:10px; margin:10px 0; }
-        .control-panel input { width:80px; margin-right:5px; }
-        .control-panel button { margin-right:10px; }
-        .control-panel label { font-weight: bold; margin-right:5px; }
-    </style>
+<meta charset="UTF-8">
+<title>Multi Servo Monitor & Control</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body { font-family: Arial; padding: 10px; margin:0; }
+.chart-wrapper { width: 100%; padding: 5px 0; }
+.chart-container { width: 100%; position: relative; }
+.slider-label { font-size: 12px; margin: 2px 0; }
+input[type=range] { width: 260px; }
+.global-control { margin-bottom: 15px; border-bottom:1px solid #ccc; }
+.control-panel { border:1px solid #ccc; padding:10px; margin:10px 0; }
+.control-panel input[type=number] { width:80px; }
+.control-panel label { font-weight:bold; }
+button { margin:2px; }
+</style>
 </head>
 <body>
 
-<h3>Servo Realtime Monitor & Control</h3>
+<h3>飞特舵机调试</h3>
 
-<!-- 全局图表高度控制 -->
+<!-- 全局图表高度 -->
 <div class="global-control">
-    <div class="slider-label">图表高度: <span id="globalHeightText">60</span> px</div>
+    <div class="slider-label">
+        图表高度:
+        <span id="globalHeightText">60</span> px
+    </div>
     <input id="globalHeightSlider" type="range" min="30" max="200" value="60">
 </div>
 
+<!-- 在线舵机按钮 -->
+<div id="servoContainer" style="margin-bottom: 10px;"></div>
+
 <!-- 控制面板 -->
 <div class="control-panel">
+    <label>Servo ID:</label>
+    <select id="servoSelect"></select>
+    <br><br>
+
+    <!-- 位置滑块 -->
+    <label>位置滑块:</label><br>
+    <input type="range" id="posSliderCtrl" min="0" max="4095" value="0">
+    <span id="posSliderText">0</span>
+    <br><br>
+
+    <!-- 数值控制 -->
     <label>位置:</label>
     <input id="posInput" type="number" value="0" min="0" max="4095">
     <label>速度:</label>
     <input id="speedInput" type="number" value="2500" min="0" max="5000">
     <button id="sendBtn">发送</button>
+    <br><br>
+
+    <!-- 自动摇摆 -->
     <label>自动摇摆:</label>
-    <input type="checkbox" id="autoMoveCheckbox"><br><br>
-    <label>自动摇摆速度:</label>
+    <input type="checkbox" id="autoMoveCheckbox">
+    <br><br>
+
+    <!-- 自动摇摆速度 -->
+    <label>自动摇摆速度:</label><br>
     <input type="range" id="autoSpeedSlider" min="0" max="5000" value="2500">
     <span id="autoSpeedText">2500</span>
 </div>
 
-<!-- Position -->
+<!-- Position Chart -->
 <div class="chart-wrapper">
     <div class="chart-container" id="pos-wrap">
         <canvas id="posChart"></canvas>
     </div>
-    <div class="slider-label">显示长度: <span id="posLenText">200</span></div>
+    <div class="slider-label">
+        显示长度:
+        <span id="posLenText">200</span>
+    </div>
     <input id="posSlider" type="range" min="50" max="1000" value="200">
 </div>
 
-<!-- Speed -->
+<!-- Speed Chart -->
 <div class="chart-wrapper">
     <div class="chart-container" id="spd-wrap">
         <canvas id="spdChart"></canvas>
     </div>
-    <div class="slider-label">显示长度: <span id="spdLenText">200</span></div>
+    <div class="slider-label">
+        显示长度:
+        <span id="spdLenText">200</span>
+    </div>
     <input id="spdSlider" type="range" min="50" max="1000" value="200">
 </div>
 
-<!-- Current -->
+<!-- Current Chart -->
 <div class="chart-wrapper">
     <div class="chart-container" id="cur-wrap">
         <canvas id="curChart"></canvas>
     </div>
-    <div class="slider-label">显示长度: <span id="curLenText">200</span></div>
+    <div class="slider-label">
+        显示长度:
+        <span id="curLenText">200</span>
+    </div>
     <input id="curSlider" type="range" min="50" max="1000" value="200">
 </div>
 
 <script>
-    // -------------------- WebSocket --------------------
-    const ws = new WebSocket("ws://" + location.host + "/ws");
+/* ---------------- WebSocket ---------------- */
+const ws = new WebSocket("ws://" + location.host + "/ws");
 
-    let posData = { labels: [], data: [], maxLen: 200 };
-    let spdData = { labels: [], data: [], maxLen: 200 };
-    let curData = { labels: [], data: [], maxLen: 200 };
+/* 当前舵机ID */
+let currentServo = 1;
+let currentServoId = 1;
 
-    // -------------------- 创建图表 --------------------
-    function createChart(canvasId, label) {
-        return new Chart(document.getElementById(canvasId), {
-            type: 'line',
-            data: { labels: [], datasets: [{ label: label, data: [], borderWidth: 1, pointRadius: 0 }] },
-            options: {
-                animation: false,
-                maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: { x: { display: false }, y: { ticks: { maxTicksLimit: 3 } } }
-            }
-        });
-    }
+/* 缓冲区（按当前舵机显示） */
+let posData = { labels: [], data: [], maxLen:200 };
+let spdData = { labels: [], data: [], maxLen:200 };
+let curData = { labels: [], data: [], maxLen:200 };
 
-    const posChart = createChart("posChart", "Position");
-    const spdChart = createChart("spdChart", "Speed");
-    const curChart = createChart("curChart", "Current");
-
-    function pushData(chart, dataObj, value) {
-        dataObj.labels.push("");
-        dataObj.data.push(value);
-        while (dataObj.data.length > dataObj.maxLen) {
-            dataObj.labels.shift();
-            dataObj.data.shift();
+/* ---------------- Chart ---------------- */
+function createChart(id) {
+    return new Chart(document.getElementById(id), {
+        type: 'line',
+        data: { labels: [], datasets: [{ data: [], borderWidth:1, pointRadius:0,tension: 0.25, cubicInterpolationMode: 'monotone'}] },
+        options: {
+            animation:false,
+            maintainAspectRatio:false,
+            plugins:{ legend:{display:false} },
+            scales:{ x:{display:false}, y:{ticks:{maxTicksLimit:3}} }
         }
-        chart.data.labels = dataObj.labels;
-        chart.data.datasets[0].data = dataObj.data;
-        chart.update();
+    });
+}
+const posChart = createChart("posChart");
+const spdChart = createChart("spdChart");
+const curChart = createChart("curChart");
+let chartDirty = false;
+let onlineServoIds = [];
+
+/* 数据更新 */
+function push(chart, buf, v){
+    buf.data.push(v);
+    buf.labels.push("");
+    if(buf.data.length > buf.maxLen){
+        buf.data = buf.data.slice(buf.data.length - buf.maxLen);
+        buf.labels = buf.labels.slice(buf.labels.length - buf.maxLen);
     }
+    chart.data.labels = buf.labels;
+    chart.data.datasets[0].data = buf.data;
+    chart.update();
+    chartDirty = true;
+}
 
-    // -------------------- WebSocket 消息 --------------------
-    ws.onmessage = e => {
-        const msg = JSON.parse(e.data);
-        if(msg.pos !== undefined) pushData(posChart, posData, msg.pos);
-        if(msg.speed !== undefined) pushData(spdChart, spdData, msg.speed);
-        if(msg.current !== undefined) pushData(curChart, curData, msg.current);
-    };
+/* 图表刷新 */
+setInterval(() => {
+    if(!chartDirty) return;
+    posChart.update('none');
+    spdChart.update('none');
+    curChart.update('none');
+    chartDirty = false;
+}, 33);
 
-    // -------------------- 各图表时间序列长度滑块 --------------------
-    posSlider.oninput = e => { posData.maxLen = parseInt(e.target.value); posLenText.innerText = e.target.value; };
-    spdSlider.oninput = e => { spdData.maxLen = parseInt(e.target.value); spdLenText.innerText = e.target.value; };
-    curSlider.oninput = e => { curData.maxLen = parseInt(e.target.value); curLenText.innerText = e.target.value; };
-
-    // -------------------- 全局高度滑块 --------------------
-    const globalSlider = document.getElementById("globalHeightSlider");
-    const globalText = document.getElementById("globalHeightText");
-
-    function updateHeight(h){
-        globalText.textContent = h;
-        document.getElementById("pos-wrap").style.height = h + "px";
-        document.getElementById("spd-wrap").style.height = h + "px";
-        document.getElementById("cur-wrap").style.height = h + "px";
-        posChart.resize(); spdChart.resize(); curChart.resize();
+/* ---------------- WebSocket 接收 ---------------- */
+ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if(m.type === "online_ids"){
+        onlineServoIds = m.ids;
+        rebuildServoUI(onlineServoIds);
+        return;
     }
+    if(m.servo_id !== currentServo) return;
 
-    globalSlider.oninput = e => updateHeight(globalSlider.value);
-    updateHeight(globalSlider.value);
+    if(m.pos !== undefined) push(posChart, posData, m.pos);
+    if(m.speed !== undefined) push(spdChart, spdData, m.speed);
+    if(m.current !== undefined) push(curChart, curData, m.current);
+};
 
-    // -------------------- 控制面板按钮 --------------------
-    const sendBtn = document.getElementById("sendBtn");
-    sendBtn.onclick = () => {
-        const pos = parseInt(document.getElementById("posInput").value);
-        const speed = parseInt(document.getElementById("speedInput").value);
-        ws.send(JSON.stringify({ type:"control", pos: pos, speed: speed }));
-    };
+/* ---------------- 布局调节 ---------------- */
+posSlider.oninput = e => {
+    posData.maxLen = +e.target.value; posLenText.innerText = e.target.value;
+    if(posData.data.length > posData.maxLen){
+        posData.data = posData.data.slice(posData.data.length - posData.maxLen);
+        posData.labels = posData.labels.slice(posData.labels.length - posData.maxLen);
+    }
+};
+spdSlider.oninput = e => {
+    spdData.maxLen = +e.target.value; spdLenText.innerText = e.target.value;
+    if(spdData.data.length > spdData.maxLen){
+        spdData.data = spdData.data.slice(spdData.data.length - spdData.maxLen);
+        spdData.labels = spdData.labels.slice(spdData.labels.length - spdData.maxLen);
+    }
+};
+curSlider.oninput = e => {
+    curData.maxLen = +e.target.value; curLenText.innerText = e.target.value;
+    if(curData.data.length > curData.maxLen){
+        curData.data = curData.data.slice(curData.data.length - curData.maxLen);
+        curData.labels = curData.labels.slice(curData.labels.length - curData.maxLen);
+    }
+};
 
-    // 自动摇摆开关
-    const autoMoveCheckbox = document.getElementById("autoMoveCheckbox");
-    autoMoveCheckbox.onchange = () => {
-        ws.send(JSON.stringify({ type:"auto_move", value: autoMoveCheckbox.checked }));
-    };
+/* 图表高度 */
+function updateHeight(h){
+    globalHeightText.innerText = h;
+    ["pos-wrap","spd-wrap","cur-wrap"].forEach(id=>{
+        document.getElementById(id).style.height = h+"px";
+    });
+    posChart.resize(); spdChart.resize(); curChart.resize();
+}
+globalHeightSlider.oninput = e => updateHeight(e.target.value);
+updateHeight(globalHeightSlider.value);
 
-    // 自动摇摆速度滑块
-    const autoSpeedSlider = document.getElementById("autoSpeedSlider");
-    const autoSpeedText = document.getElementById("autoSpeedText");
+/* ---------------- 舵机选择 ---------------- */
+function rebuildServoUI(ids){
+    const container = document.getElementById("servoContainer");
+    container.innerHTML = "";
+    ids.forEach(id => {
+        const btn = document.createElement("button");
+        btn.textContent = `Servo ${id}`;
+        btn.onclick = () => selectServo(id);
+        container.appendChild(btn);
+    });
+    // 默认选中第一个
+    if(ids.length>0) selectServo(ids[0]);
 
-    autoSpeedSlider.oninput = () => {
-        const val = parseInt(autoSpeedSlider.value);
-        autoSpeedText.innerText = val;
-        ws.send(JSON.stringify({ type:"auto_speed", value: val }));
-    };
+    // 更新下拉框
+    const servoSelect = document.getElementById("servoSelect");
+    servoSelect.innerHTML = "";
+    ids.forEach(id => {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = `ID ${id}`;
+        servoSelect.appendChild(opt);
+    });
+    if(ids.length>0) servoSelect.value = currentServoId;
+}
 
+function selectServo(id){
+    currentServo = id;
+    currentServoId = id;
+    document.querySelectorAll("#servoContainer button").forEach(btn=>{
+        btn.style.backgroundColor = btn.textContent.endsWith(id)? "lightblue":"";
+    });
+}
+
+/* 下拉框 */
+servoSelect.onchange = () => {
+    currentServo = +servoSelect.value;
+    currentServoId = currentServo;
+    posData.data=[]; spdData.data=[]; curData.data=[];
+};
+
+/* ---------------- 控制 ---------------- */
+posSliderCtrl.oninput = () => {
+    posSliderText.innerText = posSliderCtrl.value;
+    posInput.value = posSliderCtrl.value;
+    ws.send(JSON.stringify({
+        type:"control",
+        servo_id:currentServo,
+        pos:+posSliderCtrl.value,
+        speed:+speedInput.value
+    }));
+};
+sendBtn.onclick = () => {
+    ws.send(JSON.stringify({
+        type:"control",
+        servo_id:currentServo,
+        pos:+posInput.value,
+        speed:+speedInput.value
+    }));
+};
+autoMoveCheckbox.onchange = () => {
+    ws.send(JSON.stringify({
+        type:"auto_enable",
+        servo_id:currentServo,
+        value:autoMoveCheckbox.checked
+    }));
+};
+autoSpeedSlider.oninput = () => {
+    autoSpeedText.innerText = autoSpeedSlider.value;
+    ws.send(JSON.stringify({
+        type:"auto_velocity",
+        servo_id:currentServo,
+        value:+autoSpeedSlider.value
+    }));
+};
 </script>
-
 </body>
 </html>

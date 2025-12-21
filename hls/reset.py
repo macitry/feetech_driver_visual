@@ -10,7 +10,7 @@
 import sys
 import os
 
-sys.path.append("..")
+sys.path.append(".")
 from scservo_sdk import *                   # Uses FTServo SDK library
 
 
